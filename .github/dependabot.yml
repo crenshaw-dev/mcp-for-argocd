@@ -1,0 +1,53 @@
+# Dependency updates wait 7 days after upstream publishes them (cooldown), so a compromised or
+# broken release is usually caught and pulled before it reaches this repository. Security updates
+# are not delayed by the cooldown.
+#
+# Commit prefixes feed the weekly release (.github/workflows/weekly-release.yml):
+#   fix(deps)      runtime dependency or base image: patch release
+#   chore(deps-dev), ci(deps): no release
+#
+# Minor and patch updates are merged automatically once required checks pass
+# (.github/workflows/dependabot-automerge.yml). Major updates wait for a maintainer.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: fix
+      include: scope

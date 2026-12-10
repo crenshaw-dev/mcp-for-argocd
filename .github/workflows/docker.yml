@@ -6,6 +6,8 @@ on:
       - main
   release:
     types: [published]
+  # Dispatched on a release tag by the weekly release workflow (see weekly-release.yml).
+  workflow_dispatch:
 
 env:
   GHCR_REGISTRY: ghcr.io
@@ -15,6 +17,7 @@ env:
 
 jobs:
   build-and-push-image:
+    if: github.event_name != 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
     permissions:
@@ -62,7 +65,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ github.event_name == 'push' }}
             type=ref,event=tag
-            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
+            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3

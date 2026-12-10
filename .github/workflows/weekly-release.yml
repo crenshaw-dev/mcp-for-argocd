@@ -1,0 +1,88 @@
+name: Weekly release
+
+# Every Monday, releases whatever user-facing changes merged to main since the last tag.
+# The version comes from the merged PR titles (see .github/scripts/next-version.mjs):
+# feat -> minor, fix / fix(deps) -> patch, chore / ci / docs only -> no release.
+# A breaking change stops the automatic release so a maintainer can release it by hand.
+#
+# The release is created with GITHUB_TOKEN, which does not trigger "release: published"
+# workflows, so this job dispatches the npm and Docker publish workflows for the new tag itself.
+
+on:
+  schedule:
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Compute the version without tagging or publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'argoproj-labs/mcp-for-argocd'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: Compute next version
+        id: version
+        run: |
+          set -euo pipefail
+          last_tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+          head_sha=$(git rev-parse HEAD)
+          echo "last_tag=$last_tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+          set +e
+          next=$(git log --format='%B%x00' "$last_tag..HEAD" | node .github/scripts/next-version.mjs "$last_tag")
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::A breaking change merged since $last_tag. Release it manually."
+            exit 1
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "Last tag: $last_tag, next: $next" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require a green build on the release commit
+        if: steps.version.outputs.next != 'none'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          conclusion=$(gh run list --workflow build.yml --commit "$SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion // ""')
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::Build on $SHA is '${conclusion:-missing}', not success. Not releasing."
+            exit 1
+          fi
+
+      - name: Create release and publish
+        if: steps.version.outputs.next != 'none' && !(github.event_name == 'workflow_dispatch' && inputs.dry-run)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.version.outputs.next }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --target "$SHA" --generate-notes --title "$TAG"
+          gh workflow run release.yml --ref "$TAG"
+          gh workflow run docker.yml --ref "$TAG"

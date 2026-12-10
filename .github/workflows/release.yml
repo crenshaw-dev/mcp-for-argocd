@@ -4,6 +4,9 @@ on:
   release:
     types:
       - published
+  # The weekly release workflow creates releases with GITHUB_TOKEN, which does not fire
+  # "release: published", so it dispatches this workflow on the new tag instead.
+  workflow_dispatch:
 
 permissions:
   id-token: write
